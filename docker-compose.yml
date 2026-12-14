@@ -9,6 +9,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     image: lavki-audit-api
+    pull_policy: build # всегда собирать из репозитория, в том числе при повторном деплое в Portainer
     container_name: lavki-audit-api
     restart: unless-stopped
     volumes:
@@ -21,6 +22,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     image: lavki-audit-ui
+    pull_policy: build
     container_name: lavki-audit-ui
     restart: unless-stopped
     depends_on:

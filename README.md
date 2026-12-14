@@ -40,7 +40,11 @@ docker network create proxy   # только если сети proxy ещё не
 docker compose up -d --build
 ```
 
-Обновление: `git pull` и `docker compose up -d --build`. Бэкап снимков:
+Обновление: `git pull` и `docker compose up -d --build`.
+
+Через Portainer: стек с методом Repository, URL этого репозитория, `refs/heads/main`, Compose path `docker-compose.yml`. Обновление - «Pull and redeploy» в стеке. Благодаря `pull_policy: build` образы каждый раз собираются заново из репозитория.
+
+Бэкап снимков:
 
 ```sh
 docker cp lavki-audit-api:/app/data ./lavki-audit-data-backup
