@@ -15,7 +15,7 @@ const CATALOGS: Record<string, string> = {
   warehouses: 'Склады',
   fixedAssets: 'Основные средства',
 };
-const COLLAPSE_AFTER = 20; // longer lists are folded under "Далее..."
+const COLLAPSE_AFTER = 12; // every table and list longer than this is folded under "Далее..."
 
 const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
 const month = (m: string) => `${m.slice(5, 7)}.${m.slice(0, 4)}`; // yyyy-MM -> MM.yyyy
@@ -39,17 +39,29 @@ function Loading<T>({ state, children }: { state: { data?: T; error?: string }; 
 
 const Num = ({ value }: { value: number }) => <Table.Td ta="right" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value ? num(value) : ''}</Table.Td>;
 
-// A table; with collapse its body is folded after COLLAPSE_AFTER rows.
-function DataTable({ head, rows, collapse }: { head: ReactNode[]; rows: ReactNode[][]; collapse?: boolean }) {
+// "Далее..." / "Свернуть" under a folded list.
+function MoreButton({ total, all, toggle }: { total: number; all: boolean; toggle: () => void }) {
+  if (total <= COLLAPSE_AFTER) return null;
+  return (
+    <Group>
+      <Button variant="subtle" size="compact-sm" onClick={toggle}>
+        {all ? 'Свернуть' : `Далее... (ещё ${total - COLLAPSE_AFTER})`}
+      </Button>
+    </Group>
+  );
+}
+
+// A table whose body is folded after COLLAPSE_AFTER rows.
+function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
   const [all, setAll] = useState(false);
   if (!rows.length) return <Text c="dimmed">Нет данных.</Text>;
-  const shown = all || !collapse ? rows : rows.slice(0, COLLAPSE_AFTER);
+  const shown = all ? rows : rows.slice(0, COLLAPSE_AFTER);
   return (
     <Stack gap="xs">
       <Table.ScrollContainer minWidth={0}>
         <Table striped highlightOnHover withTableBorder withColumnBorders verticalSpacing={6} w="auto">
           <Table.Thead>
-            <Table.Tr>{head.map((h, i) => <Table.Th key={i} style={{ verticalAlign: 'bottom' }}>{h}</Table.Th>)}</Table.Tr>
+            <Table.Tr>{head.map((h, i) => <Table.Th key={i} style={{ verticalAlign: 'top' }}>{h}</Table.Th>)}</Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {shown.map((row, i) => (
@@ -60,13 +72,7 @@ function DataTable({ head, rows, collapse }: { head: ReactNode[]; rows: ReactNod
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      {collapse && rows.length > COLLAPSE_AFTER && (
-        <Group>
-          <Button variant="subtle" size="compact-sm" onClick={() => setAll(!all)}>
-            {all ? 'Свернуть' : `Далее... (ещё ${rows.length - COLLAPSE_AFTER})`}
-          </Button>
-        </Group>
-      )}
+      <MoreButton total={rows.length} all={all} toggle={() => setAll(!all)} />
     </Stack>
   );
 }
@@ -90,6 +96,17 @@ function OrgName({ name, inn }: { name: string; inn?: string }) {
   );
 }
 
+// Organizations of a base in a cell, folded after COLLAPSE_AFTER.
+function OrgList({ orgs }: { orgs: { name: string; inn: string }[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <Stack gap={6}>
+      {(all ? orgs : orgs.slice(0, COLLAPSE_AFTER)).map((o, i) => <OrgName key={i} {...o} />)}
+      <MoreButton total={orgs.length} all={all} toggle={() => setAll(!all)} />
+    </Stack>
+  );
+}
+
 function BaseList() {
   const state = useJson<BaseSummary[]>('/api/bases');
   return (
@@ -103,7 +120,7 @@ function BaseList() {
             b.configTitle,
             <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{b.configVersion}</Text>,
             <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{dateTime(b.collectedAt)}</Text>,
-            <Stack gap={6}>{b.organizations.map((o, i) => <OrgName key={i} {...o} />)}</Stack>,
+            <OrgList orgs={b.organizations} />,
             b.documents,
             b.unposted,
           ])}
@@ -172,7 +189,7 @@ function SnapshotView({ s }: { s: Snapshot }) {
       </Group>
 
       <Section title="Документы по периодам" hint="Проведённые и непроведённые, без помеченных на удаление.">
-        <DataTable head={['Месяц', ...byMonth.head]} rows={byMonth.rows} collapse />
+        <DataTable head={['Месяц', ...byMonth.head]} rows={byMonth.rows} />
       </Section>
 
       <Section title="Документы по разделам" hint="Проведённые и непроведённые, без помеченных на удаление.">
@@ -181,7 +198,6 @@ function SnapshotView({ s }: { s: Snapshot }) {
 
       <Section title="Ручные операции">
         <DataTable
-          collapse
          
           head={['Месяц', 'Организация', 'Что', 'Вид документа', 'Количество']}
           rows={[...ind.manualOperations].sort((a, b) => b.month.localeCompare(a.month)).map((r) => [
