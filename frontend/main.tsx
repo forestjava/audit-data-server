@@ -1,7 +1,12 @@
 // ЛВ-113: просмотр собранных данных. #/ - список баз, #/<код базы> - последний снимок базы.
 // API берётся с того же адреса /api: в Docker его проксирует nginx (nginx.conf), локально - Vite (vite.config.ts).
+// UI Kit: Mantine (https://mantine.dev).
+import '@mantine/core/styles.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import {
+  Alert, Anchor, Badge, Button, Center, Container, Group, Loader, MantineProvider, Paper, Stack, Table, Text, Title,
+} from '@mantine/core';
 import type { BaseSummary, Snapshot } from '../backend/types.ts';
 
 const CATALOGS: Record<string, string> = {
@@ -10,10 +15,11 @@ const CATALOGS: Record<string, string> = {
   warehouses: 'Склады',
   fixedAssets: 'Основные средства',
 };
+const COLLAPSE_AFTER = 20; // longer lists are folded under "Далее..."
 
 const num = (n: number) => n.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-const month = (m: string) => `${m.slice(5, 7)}.${m.slice(0, 4)}`; // yyyy-MM... -> MM.yyyy
-const byMonthDesc = <T,>(rows: T[], key: (r: T) => string) => [...rows].sort((a, b) => key(b).localeCompare(key(a)));
+const month = (m: string) => `${m.slice(5, 7)}.${m.slice(0, 4)}`; // yyyy-MM -> MM.yyyy
+const dateTime = (s: string) => s.replace('T', ' '); // yyyy-MM-ddTHH:mm:ss -> yyyy-MM-dd HH:mm:ss
 
 function useJson<T>(url: string) {
   const [state, setState] = useState<{ data?: T; error?: string }>({});
@@ -25,127 +31,194 @@ function useJson<T>(url: string) {
   return state;
 }
 
-function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
-  if (!rows.length) return <p className="muted">Нет данных.</p>;
+function Loading<T>({ state, children }: { state: { data?: T; error?: string }; children: (data: T) => ReactNode }) {
+  if (state.error) return <Alert color="red" title="Ошибка загрузки">{state.error}</Alert>;
+  if (!state.data) return <Center py="xl"><Loader /></Center>;
+  return children(state.data);
+}
+
+const Num = ({ value }: { value: number }) => <Table.Td ta="right" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value ? num(value) : ''}</Table.Td>;
+
+// A table; with collapse its body is folded after COLLAPSE_AFTER rows.
+function DataTable({ head, rows, minWidth, collapse }: { head: ReactNode[]; rows: ReactNode[][]; minWidth?: number; collapse?: boolean }) {
+  const [all, setAll] = useState(false);
+  if (!rows.length) return <Text c="dimmed">Нет данных.</Text>;
+  const shown = all || !collapse ? rows : rows.slice(0, COLLAPSE_AFTER);
   return (
-    <table>
-      <thead>
-        <tr>{head.map((h) => <th key={h}>{h}</th>)}</tr>
-      </thead>
-      <tbody>
-        {rows.map((row, i) => (
-          <tr key={i}>
-            {row.map((cell, j) =>
-              typeof cell === 'number' ? <td key={j} className="num">{num(cell)}</td> : <td key={j}>{cell}</td>,
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <Stack gap="xs">
+      <Table.ScrollContainer minWidth={minWidth ?? 0}>
+        <Table striped highlightOnHover withTableBorder withColumnBorders verticalSpacing={6}>
+          <Table.Thead>
+            <Table.Tr>{head.map((h, i) => <Table.Th key={i} style={{ verticalAlign: 'bottom' }}>{h}</Table.Th>)}</Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {shown.map((row, i) => (
+              <Table.Tr key={i}>
+                {row.map((cell, j) => (typeof cell === 'number' ? <Num key={j} value={cell} /> : <Table.Td key={j}>{cell}</Table.Td>))}
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+      {collapse && rows.length > COLLAPSE_AFTER && (
+        <Group>
+          <Button variant="subtle" size="compact-sm" onClick={() => setAll(!all)}>
+            {all ? 'Свернуть' : `Далее... (ещё ${rows.length - COLLAPSE_AFTER})`}
+          </Button>
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Title order={3} size="h4">{title}</Title>
+      {hint && <Text size="sm" c="dimmed" mt={2}>{hint}</Text>}
+      <div style={{ marginTop: 12 }}>{children}</div>
+    </Paper>
+  );
+}
+
+function OrgName({ name, inn }: { name: string; inn?: string }) {
+  return (
+    <div>
+      <Text size="sm" fw={500} lh={1.3}>{name}</Text>
+      {inn && <Text size="xs" c="dimmed">ИНН {inn}</Text>}
+    </div>
   );
 }
 
 function BaseList() {
-  const { data, error } = useJson<BaseSummary[]>('/api/bases');
+  const state = useJson<BaseSummary[]>('/api/bases');
   return (
-    <>
-      <h1>Аудит баз 1С</h1>
-      {error ? <p className="error">{error}</p> : !data ? <p>Загрузка...</p> : (
-        <Table
-          head={['База', 'Организации', 'Получено', 'Документов', 'Не проведено', 'Ручных операций', 'Остатков на затратных счетах', 'Регл. отчётов', 'Ошибок агента']}
-          rows={data.map((b) => [
-            <a href={`#/${encodeURIComponent(b.code)}`}>{b.code}</a>,
-            b.organizations.map((o) => `${o.name} (ИНН ${o.inn})`).join(', '),
-            new Date(b.receivedAt).toLocaleString('ru-RU'),
+    <Loading state={state}>
+      {(bases) => (
+        <DataTable
+          minWidth={900}
+          head={['ID', 'Конфигурация', 'Версия', 'Дата сбора', 'Организации', 'Документов', 'Не проведено']}
+          rows={bases.map((b) => [
+            <Anchor href={`#/${encodeURIComponent(b.code)}`} fw={500}>{b.code}</Anchor>,
+            b.configTitle,
+            <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{b.configVersion}</Text>,
+            <Text size="sm" style={{ whiteSpace: 'nowrap' }}>{dateTime(b.collectedAt)}</Text>,
+            <Stack gap={6}>{b.organizations.map((o, i) => <OrgName key={i} {...o} />)}</Stack>,
             b.documents,
             b.unposted,
-            b.manualOperations,
-            b.costAccounts,
-            b.regulatedReports,
-            b.errors,
           ])}
         />
       )}
-    </>
+    </Loading>
   );
 }
 
 function BasePage({ code }: { code: string }) {
-  const { data, error } = useJson<Snapshot>(`/api/bases/${encodeURIComponent(code)}`);
+  const state = useJson<Snapshot>(`/api/bases/${encodeURIComponent(code)}`);
   return (
-    <>
-      <a href="#/">← Все базы</a>
-      <h1>{code}</h1>
-      {error ? <p className="error">{error}</p> : !data ? <p>Загрузка...</p> : <SnapshotView s={data} />}
-    </>
+    <Stack>
+      <Anchor href="#/" size="sm">← Все базы</Anchor>
+      <Title order={2}>{code}</Title>
+      <Loading state={state}>{(s) => <SnapshotView s={s} />}</Loading>
+    </Stack>
   );
+}
+
+// Organizations as columns: [key, header] in the order of the snapshot's list; "" - documents without an organization.
+function orgColumns(s: Snapshot, keys: Iterable<string>) {
+  const used = new Set(keys);
+  const cols: [string, ReactNode][] = s.organizations.filter((o) => used.has(o.key)).map((o) => [o.key, <OrgName name={o.name} inn={o.inn} />]);
+  for (const k of used) if (!cols.some(([key]) => key === k)) cols.push([k, <OrgName name={k ? 'Неизвестная организация' : 'Без организации'} />]);
+  return cols;
+}
+
+// Pivot: a row per rowKey, a column per organization, plus a total column.
+function pivot(s: Snapshot, items: { row: string; org: string; value: number }[], rowOrder: string[], rowLabel: (r: string) => ReactNode) {
+  const cells = new Map<string, number>();
+  for (const it of items) if (it.value) cells.set(`${it.row}|${it.org}`, (cells.get(`${it.row}|${it.org}`) ?? 0) + it.value);
+  const cols = orgColumns(s, [...cells.keys()].map((k) => k.slice(k.indexOf('|') + 1)));
+  const rows = rowOrder
+    .map((r) => {
+      const values = cols.map(([org]) => cells.get(`${r}|${org}`) ?? 0);
+      return [rowLabel(r), ...values, values.reduce((a, v) => a + v, 0)];
+    })
+    .filter((row) => row.at(-1) !== 0);
+  return { head: [...cols.map(([, h]) => h), 'Итого'], rows };
 }
 
 function SnapshotView({ s }: { s: Snapshot }) {
   const ind = s.indicators;
-  const orgs = new Map(s.organizations.map((o) => [o.key, o.inn ? `${o.name} (ИНН ${o.inn})` : o.name]));
-  const org = (key: string) => orgs.get(key) ?? key;
+  const orgNames = new Map(s.organizations.map((o) => [o.key, o.name]));
+  const orgName = (key: string) => orgNames.get(key) ?? (key ? key : 'Без организации');
+  // Documents in a cell: posted + unposted, without those marked for deletion.
+  const docItems = (rowOf: (r: Snapshot['indicators']['documentsByMonth'][number]) => string) =>
+    ind.documentsByMonth.map((r) => ({ row: rowOf(r), org: r.org, value: r.posted + r.unposted }));
 
-  // Documents: a row per month and organization, a column per section, a cell "posted / unposted / deleted".
+  const months = [...new Set(ind.documentsByMonth.map((r) => r.month))].sort().reverse();
+  const byMonth = pivot(s, docItems((r) => r.month), months, month);
   const sections = [...new Set(ind.documentsByMonth.map((r) => r.section))];
-  const docs = new Map<string, Record<string, number[]>>();
-  for (const r of ind.documentsByMonth) {
-    const row = docs.get(`${r.month}|${r.org}`) ?? {};
-    const cell = (row[r.section] ??= [0, 0, 0]);
-    cell[0] += r.posted;
-    cell[1] += r.unposted;
-    cell[2] += r.deleted;
-    docs.set(`${r.month}|${r.org}`, row);
-  }
-  const docRows = byMonthDesc([...docs], ([key]) => key).map(([key, row]) => {
-    const [m, o] = key.split('|');
-    return [month(m), org(o), ...sections.map((sec) => row[sec]?.map(num).join(' / '))];
-  });
+  const bySection = pivot(s, docItems((r) => r.section), sections, (x) => x);
+  const accounts = [...new Set(ind.costAccounts.map((r) => r.account))].sort();
+  const costs = pivot(s, ind.costAccounts.map((r) => ({ row: r.account, org: r.org, value: r.debit })), accounts, (a) => <Text fw={500} size="sm">{a}</Text>);
+  const wide = (cols: number) => 160 + cols * 150;
 
   return (
-    <>
-      <p>
-        {s.base.configTitle} {s.base.configVersion}, платформа {s.base.platformVersion}. Период {month(s.period.from)} - {month(s.period.to)}.
-        Собрано {s.collectedAt.replace('T', ' ')} по времени базы, агент {s.agentVersion}.
-      </p>
+    <Stack gap="lg">
+      <Group gap="xs">
+        <Badge tt="none" variant="light" size="lg">{s.base.configTitle}</Badge>
+        <Badge tt="none" variant="light" color="gray" size="lg">версия {s.base.configVersion}</Badge>
+        <Badge tt="none" variant="light" color="gray" size="lg">платформа {s.base.platformVersion}</Badge>
+        <Badge tt="none" variant="light" color="teal" size="lg">собрано {dateTime(s.collectedAt)}</Badge>
+        <Badge tt="none" variant="outline" color="gray" size="lg">агент {s.agentVersion}</Badge>
+      </Group>
 
-      <h2>1. Документы по разделам и месяцам</h2>
-      <p className="muted">В ячейке: проведено / не проведено / помечено на удаление.</p>
-      <Table head={['Месяц', 'Организация', ...sections]} rows={docRows} />
+      <Section title="Документы по периодам" hint="Проведённые и непроведённые, без помеченных на удаление.">
+        <DataTable head={['Месяц', ...byMonth.head]} rows={byMonth.rows} minWidth={wide(byMonth.head.length)} collapse />
+      </Section>
 
-      <h2>2. Ручные операции</h2>
-      <Table
-        head={['Месяц', 'Организация', 'Что', 'Вид документа', 'Количество']}
-        rows={byMonthDesc(ind.manualOperations, (r) => r.month).map((r) => [
-          month(r.month),
-          org(r.org),
-          r.kind === 'manualEntry' ? 'Операция, введённая вручную' : 'Ручная корректировка проводок',
-          r.typeTitle,
-          r.count,
-        ])}
-      />
+      <Section title="Документы по разделам" hint="Проведённые и непроведённые, без помеченных на удаление.">
+        <DataTable head={['Раздел', ...bySection.head]} rows={bySection.rows} minWidth={wide(bySection.head.length)} />
+      </Section>
 
-      <h2>3. Справочники</h2>
-      <Table
-        head={['Справочник', 'Всего', 'Действующих', 'Помечено на удаление', 'В архиве']}
-        rows={Object.entries(ind.catalogs ?? {}).map(([kind, c]) => [CATALOGS[kind] ?? kind, c.total, c.active, c.deleted, c.archived])}
-      />
+      <Section title="Ручные операции">
+        <DataTable
+          collapse
+          minWidth={800}
+          head={['Месяц', 'Организация', 'Что', 'Вид документа', 'Количество']}
+          rows={[...ind.manualOperations].sort((a, b) => b.month.localeCompare(a.month)).map((r) => [
+            month(r.month),
+            orgName(r.org),
+            r.kind === 'manualEntry' ? 'Операция, введённая вручную' : 'Ручная корректировка проводок',
+            r.typeTitle,
+            r.count,
+          ])}
+        />
+      </Section>
 
-      <h2>4. Остатки на затратных счетах на конец месяца</h2>
-      <Table
-        head={['Месяц', 'Организация', 'Счёт', 'Дт', 'Кт']}
-        rows={byMonthDesc(ind.costAccounts, (r) => r.month).map((r) => [month(r.month), org(r.org), r.account, r.debit, r.credit])}
-      />
+      <Section title="Справочники">
+        <DataTable
+          head={['Справочник', 'Количество элементов', 'Помечено на удаление']}
+          rows={Object.entries(ind.catalogs ?? {}).map(([kind, c]) => [CATALOGS[kind] ?? kind, c.total, c.deleted])}
+        />
+      </Section>
 
-      <h2>5. Регламентированная отчётность</h2>
-      <Table
-        head={['Конец периода', 'Организация', 'Отчёт', 'Документов']}
-        rows={byMonthDesc(ind.regulatedReports, (r) => r.periodMonth).map((r) => [month(r.periodMonth), org(r.org), r.name || r.source, r.count])}
-      />
+      <Section title="Остатки на затратных счетах" hint="Сальдо дебетовое конечное на момент сбора данных.">
+        <DataTable head={['Счёт', ...costs.head]} rows={costs.rows} minWidth={wide(costs.head.length)} />
+      </Section>
 
-      <h2>6. Ошибки агента</h2>
-      <Table head={['Показатель', 'Объект', 'Ошибка']} rows={s.errors.map((e) => [e.indicator, e.object, e.message])} />
-    </>
+      <Section title="Регламентированная отчётность">
+        <DataTable
+          minWidth={700}
+          head={['Конец периода', 'Организация', 'Отчёт', 'Документов']}
+          rows={[...ind.regulatedReports].sort((a, b) => b.periodMonth.localeCompare(a.periodMonth)).map((r) => [
+            month(r.periodMonth),
+            orgName(r.org),
+            r.name || r.source,
+            r.count,
+          ])}
+        />
+      </Section>
+    </Stack>
   );
 }
 
@@ -157,7 +230,16 @@ function App() {
     return () => removeEventListener('hashchange', onChange);
   }, []);
   const code = hash.startsWith('#/') ? decodeURIComponent(hash.slice(2)) : '';
-  return code ? <BasePage key={code} code={code} /> : <BaseList />;
+  return (
+    <MantineProvider>
+      <Container size="xl" py="lg">
+        <Group mb="lg">
+          <Anchor href="#/" underline="never" c="inherit"><Title order={1} size="h2">Аудит баз 1С</Title></Anchor>
+        </Group>
+        {code ? <BasePage key={code} code={code} /> : <BaseList />}
+      </Container>
+    </MantineProvider>
+  );
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

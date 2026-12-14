@@ -83,20 +83,18 @@ async function listBases(): Promise<BaseSummary[]> {
     const last = (await snapshotFiles(code)).at(-1);
     if (!last) continue;
     const s: Snapshot = JSON.parse(await readFile(join(DATA, code, last), 'utf8'));
-    const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + f(r), 0);
+    const docs = s.indicators.documentsByMonth;
     list.push({
       code,
-      receivedAt: last.slice(0, -'.json'.length).replace(/T(\d\d)-(\d\d)-/, 'T$1:$2:'),
+      configTitle: s.base.configTitle,
+      configVersion: s.base.configVersion,
+      collectedAt: s.collectedAt,
       organizations: s.organizations.filter((o) => !o.deleted).map(({ name, inn }) => ({ name, inn })),
-      documents: sum(s.indicators.documentsByMonth, (r) => r.total),
-      unposted: sum(s.indicators.documentsByMonth, (r) => r.unposted),
-      manualOperations: sum(s.indicators.manualOperations, (r) => r.count),
-      costAccounts: s.indicators.costAccounts.length,
-      regulatedReports: sum(s.indicators.regulatedReports, (r) => r.count),
-      errors: s.errors.length,
+      documents: docs.reduce((a, r) => a + r.total, 0),
+      unposted: docs.reduce((a, r) => a + r.unposted, 0),
     });
   }
-  return list.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  return list.sort((a, b) => b.collectedAt.localeCompare(a.collectedAt));
 }
 
 async function sendLatest(res: ServerResponse, code: string) {
