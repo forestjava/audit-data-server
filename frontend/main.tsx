@@ -40,14 +40,14 @@ function Loading<T>({ state, children }: { state: { data?: T; error?: string }; 
 const Num = ({ value }: { value: number }) => <Table.Td ta="right" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{value ? num(value) : ''}</Table.Td>;
 
 // A table; with collapse its body is folded after COLLAPSE_AFTER rows.
-function DataTable({ head, rows, minWidth, collapse }: { head: ReactNode[]; rows: ReactNode[][]; minWidth?: number; collapse?: boolean }) {
+function DataTable({ head, rows, collapse }: { head: ReactNode[]; rows: ReactNode[][]; collapse?: boolean }) {
   const [all, setAll] = useState(false);
   if (!rows.length) return <Text c="dimmed">Нет данных.</Text>;
   const shown = all || !collapse ? rows : rows.slice(0, COLLAPSE_AFTER);
   return (
     <Stack gap="xs">
-      <Table.ScrollContainer minWidth={minWidth ?? 0}>
-        <Table striped highlightOnHover withTableBorder withColumnBorders verticalSpacing={6}>
+      <Table.ScrollContainer minWidth={0}>
+        <Table striped highlightOnHover withTableBorder withColumnBorders verticalSpacing={6} w="auto">
           <Table.Thead>
             <Table.Tr>{head.map((h, i) => <Table.Th key={i} style={{ verticalAlign: 'bottom' }}>{h}</Table.Th>)}</Table.Tr>
           </Table.Thead>
@@ -96,7 +96,7 @@ function BaseList() {
     <Loading state={state}>
       {(bases) => (
         <DataTable
-          minWidth={900}
+         
           head={['ID', 'Конфигурация', 'Версия', 'Дата сбора', 'Организации', 'Документов', 'Не проведено']}
           rows={bases.map((b) => [
             <Anchor href={`#/${encodeURIComponent(b.code)}`} fw={500}>{b.code}</Anchor>,
@@ -160,7 +160,6 @@ function SnapshotView({ s }: { s: Snapshot }) {
   const bySection = pivot(s, docItems((r) => r.section), sections, (x) => x);
   const accounts = [...new Set(ind.costAccounts.map((r) => r.account))].sort();
   const costs = pivot(s, ind.costAccounts.map((r) => ({ row: r.account, org: r.org, value: r.debit })), accounts, (a) => <Text fw={500} size="sm">{a}</Text>);
-  const wide = (cols: number) => 160 + cols * 150;
 
   return (
     <Stack gap="lg">
@@ -173,17 +172,17 @@ function SnapshotView({ s }: { s: Snapshot }) {
       </Group>
 
       <Section title="Документы по периодам" hint="Проведённые и непроведённые, без помеченных на удаление.">
-        <DataTable head={['Месяц', ...byMonth.head]} rows={byMonth.rows} minWidth={wide(byMonth.head.length)} collapse />
+        <DataTable head={['Месяц', ...byMonth.head]} rows={byMonth.rows} collapse />
       </Section>
 
       <Section title="Документы по разделам" hint="Проведённые и непроведённые, без помеченных на удаление.">
-        <DataTable head={['Раздел', ...bySection.head]} rows={bySection.rows} minWidth={wide(bySection.head.length)} />
+        <DataTable head={['Раздел', ...bySection.head]} rows={bySection.rows} />
       </Section>
 
       <Section title="Ручные операции">
         <DataTable
           collapse
-          minWidth={800}
+         
           head={['Месяц', 'Организация', 'Что', 'Вид документа', 'Количество']}
           rows={[...ind.manualOperations].sort((a, b) => b.month.localeCompare(a.month)).map((r) => [
             month(r.month),
@@ -203,12 +202,12 @@ function SnapshotView({ s }: { s: Snapshot }) {
       </Section>
 
       <Section title="Остатки на затратных счетах" hint="Сальдо дебетовое конечное на момент сбора данных.">
-        <DataTable head={['Счёт', ...costs.head]} rows={costs.rows} minWidth={wide(costs.head.length)} />
+        <DataTable head={['Счёт', ...costs.head]} rows={costs.rows} />
       </Section>
 
       <Section title="Регламентированная отчётность">
         <DataTable
-          minWidth={700}
+         
           head={['Конец периода', 'Организация', 'Отчёт', 'Документов']}
           rows={[...ind.regulatedReports].sort((a, b) => b.periodMonth.localeCompare(a.periodMonth)).map((r) => [
             month(r.periodMonth),
