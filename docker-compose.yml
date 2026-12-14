@@ -1,0 +1,37 @@
+# ЛВ-113: система аудита баз 1С - бэкенд (приём снимков от агента, API) и фронтенд (просмотр).
+# Внутри сети proxy:
+#   lavki-audit-ui:80    - фронтенд, на него вести домен; /api он сам передаёт бэкенду;
+#   lavki-audit-api:8090 - бэкенд.
+# Наружу порты не публикуются.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: lavki-audit-api
+    container_name: lavki-audit-api
+    restart: unless-stopped
+    volumes:
+      - lavki-audit-data:/app/data # snapshots survive rebuilds
+    networks:
+      - proxy
+
+  ui:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: lavki-audit-ui
+    container_name: lavki-audit-ui
+    restart: unless-stopped
+    depends_on:
+      - api
+    networks:
+      - proxy
+
+volumes:
+  lavki-audit-data:
+    name: lavki-audit-data
+
+networks:
+  proxy:
+    external: true
