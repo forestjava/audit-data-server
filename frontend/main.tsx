@@ -149,15 +149,15 @@ function orgColumns(s: Snapshot, keys: Iterable<string>) {
   return cols;
 }
 
-// Pivot: a row per rowKey, a column per organization, plus a total column.
-function pivot(s: Snapshot, items: { row: string; org: string; value: number }[], rowOrder: string[], rowLabel: (r: string) => ReactNode) {
+// Pivot: a row per rowKey (labelled by one or more leading cells), a column per organization, plus a total column.
+function pivot(s: Snapshot, items: { row: string; org: string; value: number }[], rowOrder: string[], rowLabel: (r: string) => ReactNode[]) {
   const cells = new Map<string, number>();
   for (const it of items) if (it.value) cells.set(`${it.row}|${it.org}`, (cells.get(`${it.row}|${it.org}`) ?? 0) + it.value);
-  const cols = orgColumns(s, [...cells.keys()].map((k) => k.slice(k.indexOf('|') + 1)));
+  const cols = orgColumns(s, [...cells.keys()].map((k) => k.slice(k.lastIndexOf('|') + 1)));
   const rows = rowOrder
     .map((r) => {
       const values = cols.map(([org]) => cells.get(`${r}|${org}`) ?? 0);
-      return [rowLabel(r), ...values, values.reduce((a, v) => a + v, 0)];
+      return [...rowLabel(r), ...values, values.reduce((a, v) => a + v, 0)];
     })
     .filter((row) => row.at(-1) !== 0);
   return { head: [...cols.map(([, h]) => h), 'Итого'], rows };
@@ -172,11 +172,18 @@ function SnapshotView({ s }: { s: Snapshot }) {
     ind.documentsByMonth.map((r) => ({ row: rowOf(r), org: r.org, value: r.posted + r.unposted }));
 
   const months = [...new Set(ind.documentsByMonth.map((r) => r.month))].sort().reverse();
-  const byMonth = pivot(s, docItems((r) => r.month), months, month);
+  const byMonth = pivot(s, docItems((r) => r.month), months, (m) => [month(m)]);
   const sections = [...new Set(ind.documentsByMonth.map((r) => r.section))];
-  const bySection = pivot(s, docItems((r) => r.section), sections, (x) => x);
-  const accounts = [...new Set(ind.costAccounts.map((r) => r.account))].sort();
-  const costs = pivot(s, ind.costAccounts.map((r) => ({ row: r.account, org: r.org, value: r.debit })), accounts, (a) => <Text fw={500} size="sm">{a}</Text>);
+  const bySection = pivot(s, docItems((r) => r.section), sections, (x) => [x]);
+  // Cost accounts: a row per month (newest first) and account.
+  const costKeys = [...new Set(ind.costAccounts.map((r) => `${r.month}|${r.account}`))].sort((a, b) => {
+    const [ma, aa] = a.split('|'), [mb, ab] = b.split('|');
+    return mb.localeCompare(ma) || aa.localeCompare(ab);
+  });
+  const costs = pivot(s, ind.costAccounts.map((r) => ({ row: `${r.month}|${r.account}`, org: r.org, value: r.debit })), costKeys, (k) => {
+    const [m, a] = k.split('|');
+    return [month(m), <Text fw={500} size="sm">{a}</Text>];
+  });
 
   return (
     <Stack gap="lg">
@@ -217,8 +224,8 @@ function SnapshotView({ s }: { s: Snapshot }) {
         />
       </Section>
 
-      <Section title="Остатки на затратных счетах" hint="Сальдо дебетовое конечное на момент сбора данных.">
-        <DataTable head={['Счёт', ...costs.head]} rows={costs.rows} />
+      <Section title="Остатки на затратных счетах" hint="Сальдо дебетовое конечное на конец месяца, ненулевые остатки.">
+        <DataTable head={['Месяц', 'Счёт', ...costs.head]} rows={costs.rows} />
       </Section>
 
       <Section title="Регламентированная отчётность">

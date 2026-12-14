@@ -21,8 +21,8 @@ export interface Snapshot {
     documentsByMonth: { section: string; type: string; typeTitle: string; month: string; org: string; total: number; posted: number; unposted: number; deleted: number; manualCorrection: number }[];
     manualOperations: { kind: 'manualEntry' | 'manualCorrection'; type: string; typeTitle: string; month: string; org: string; count: number }[];
     catalogs: Record<string, { total: number; active: number; deleted: number; archived: number }>;
-    // current balances at the time of collection
-    costAccounts: { org: string; account: string; debit: number; credit: number }[];
+    // non-zero balances at the end of each month
+    costAccounts: { month: string; org: string; account: string; debit: number; credit: number }[];
     regulatedReports: { source: string; name: string; periodMonth: string; org: string; count: number }[];
   };
   errors: { indicator: string; object: string; message: string }[];
